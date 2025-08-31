@@ -49,7 +49,10 @@ export default function VisionOCR({ onExtractedItems, onSuccessAddItem, workspac
             headers: {
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ imageBase64: base64Image }),
+            body: JSON.stringify({ 
+              imageBase64: base64Image,
+              workspaceId: workspaceId 
+            }),
           });
 
           const data = await response.json();

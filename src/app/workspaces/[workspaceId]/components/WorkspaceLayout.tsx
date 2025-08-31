@@ -95,6 +95,7 @@ export default function WorkspaceLayout({ children, params }: WorkspaceLayoutPro
     if (pathname.includes('/overview')) return 'overview'
     if (pathname.includes('/expenses')) return 'expenses'
     if (pathname.includes('/plans')) return 'plans'
+    if (pathname.includes('/receipts')) return 'receipts'
     return 'members' // default for workspace root
   }
 
@@ -110,7 +111,8 @@ export default function WorkspaceLayout({ children, params }: WorkspaceLayoutPro
     const tabLabels = {
       overview: 'Overview',
       expenses: 'Expenses', 
-      plans: 'Budget Plans'
+      plans: 'Budget Plans',
+      receipts: 'Receipts'
     }
     breadcrumbs.push({
       label: tabLabels[currentTab as keyof typeof tabLabels],
@@ -139,6 +141,11 @@ export default function WorkspaceLayout({ children, params }: WorkspaceLayoutPro
       label: 'Budget Plans', 
       href: `/workspaces/${workspaceId}/plans`,
       active: currentTab === 'plans'
+    },
+    { 
+      label: 'Receipts', 
+      href: `/workspaces/${workspaceId}/receipts`,
+      active: currentTab === 'receipts'
     }
   ]
 

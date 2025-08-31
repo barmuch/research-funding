@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { uploadFileToCloudinary } from '@/lib/storageCloudinary'
+import connectDB from '@/lib/mongodb'
+import Receipt from '@/models/Receipt'
+import jwt from 'jsonwebtoken'
+import mongoose from 'mongoose'
+
+interface ExtractedItem {
+  item: string
+  price: string
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const { imageBase64 } = await req.json();
+    const { imageBase64, workspaceId } = await req.json();
 
     // Validate input
     if (!imageBase64) {
@@ -11,6 +21,30 @@ export async function POST(req: NextRequest) {
         { success: false, message: "Image data is required", items: [] },
         { status: 400 }
       );
+    }
+
+    if (!workspaceId) {
+      return NextResponse.json(
+        { success: false, message: "Workspace ID is required", items: [] },
+        { status: 400 }
+      );
+    }
+
+    // Get user from JWT token
+    const authHeader = req.headers.get('authorization')
+    let userId = null
+    
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.substring(7)
+        const decoded = jwt.verify(token, process.env.JWT_SECRET!) as any
+        userId = decoded.userId
+        console.log('🔐 JWT decoded successfully, userId:', userId)
+      } catch (error) {
+        console.error('JWT verification error:', error)
+      }
+    } else {
+      console.log('❌ No Authorization header found')
     }
 
     // Check if API key is configured
@@ -88,10 +122,86 @@ export async function POST(req: NextRequest) {
     items = [];
   }
 
+  // Upload image to Cloudinary and save to receipts if items were found
+  let receiptData = null
+  if (items.length > 0 && workspaceId) {
+    try {
+      // Convert base64 to buffer
+      const base64Data = imageBase64.replace(/^data:image\/[a-z]+;base64,/, "")
+      const imageBuffer = Buffer.from(base64Data, 'base64')
+      
+      // Upload to Cloudinary
+      const uploadResult = await uploadFileToCloudinary(
+        imageBuffer, 
+        `ocr_receipt_${Date.now()}.jpg`, 
+        workspaceId
+      )
+      
+      if (uploadResult.downloadURL) {
+        // Connect to database
+        await connectDB()
+        
+        // If no userId from token, get workspace owner as fallback
+        let uploaderUserId = userId
+        if (!uploaderUserId) {
+          const Workspace = (await import('@/models/Workspace')).default
+          const workspace = await Workspace.findById(workspaceId)
+          if (workspace) {
+            uploaderUserId = workspace.owner.toString()
+            console.log('📝 Using workspace owner as uploader:', uploaderUserId)
+          }
+        }
+        
+        // Skip receipt creation if still no user found
+        if (!uploaderUserId) {
+          console.log('❌ No uploader found, skipping receipt creation')
+          receiptData = {
+            message: 'OCR processed but receipt not saved (no user found)'
+          }
+        } else {
+          // Create receipt record
+          const receipt = new Receipt({
+            fileName: `OCR Receipt ${new Date().toLocaleDateString()}`,
+            originalName: `ocr_receipt_${Date.now()}.jpg`,
+            size: imageBuffer.length,
+            mimeType: 'image/jpeg',
+            storagePath: uploadResult.publicId, // Cloudinary public ID
+            workspaceId: new mongoose.Types.ObjectId(workspaceId),
+            uploadedBy: new mongoose.Types.ObjectId(uploaderUserId),
+            ocrText: `Auto-generated from OCR processing. Items found: ${items.length}`,
+            parsedItems: items.map((item: ExtractedItem) => ({
+              description: item.item || 'Unknown item',
+              amount: parseFloat(item.price.replace(/[^\d.-]/g, '')) || 0,
+              confidence: 0.8 // Default confidence for OCR items
+            }))
+          })
+          
+          const savedReceipt = await receipt.save()
+          receiptData = {
+            receiptId: savedReceipt._id,
+            downloadURL: uploadResult.downloadURL,
+            message: 'Receipt saved automatically'
+          }
+          
+          console.log('✅ Receipt saved successfully:', {
+            id: savedReceipt._id,
+            workspaceId: savedReceipt.workspaceId,
+            fileName: savedReceipt.fileName,
+            uploadedBy: savedReceipt.uploadedBy
+          })
+        }
+      }
+    } catch (uploadError) {
+      console.error('Error saving receipt:', uploadError)
+      // Continue without failing the OCR process
+    }
+  }
+
   return NextResponse.json({ 
     success: true, 
     message: "Image processed successfully", 
-    items 
+    items,
+    receipt: receiptData
   });
 
   } catch (error) {
