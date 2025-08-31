@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useWorkspace } from '@/hooks/useWorkspaceData'
 import ReceiptList from './ReceiptList'
 import ReceiptUploadForm from './ReceiptUploadForm'
 
@@ -10,6 +11,7 @@ interface ClientReceiptsPageProps {
 
 export default function ClientReceiptsPage({ workspaceId }: ClientReceiptsPageProps) {
   const [refreshKey, setRefreshKey] = useState(0)
+  const { workspace } = useWorkspace(workspaceId)
 
   const handleUploadSuccess = () => {
     // Trigger a refresh of the receipt list
@@ -38,7 +40,8 @@ export default function ClientReceiptsPage({ workspaceId }: ClientReceiptsPagePr
       <div className="px-6 pb-6">
         <ReceiptList 
           key={refreshKey}
-          workspaceId={workspaceId} 
+          workspaceId={workspaceId}
+          workspaceName={workspace?.name || 'Workspace'}
         />
       </div>
     </div>
